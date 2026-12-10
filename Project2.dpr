@@ -1,4 +1,4 @@
-program SpaceBattleship;
+ï»¿program YamatoBonusStage;
 
 {$APPTYPE GUI}
 
@@ -9,41 +9,117 @@ uses
   CastleUIControls, CastleTransform, CastleQuaternions;
 
 type
-  TLaserBolt = class
+  { å±±ã‚’æ§‹æˆã™ã‚‹ç´°ã‹ã„ç ‚åˆ©ãƒ‘ãƒ¼ãƒ†ã‚£ã‚¯ãƒ« }
+  TMountainParticle = class
+    Box: TCastleBox;
+    Pos: TVector3;
+    Vel: TVector3;
+    Radius: Single;
+    Awake: Boolean;   // Trueã«ãªã‚‹ã¨é‡åŠ›ãƒ»æ»‘ã‚Šæ¼”ç®—ãŒæœ‰åŠ¹åŒ–
+    Scored: Boolean;  // å¾—ç‚¹ã‚«ã‚¦ãƒ³ãƒˆæ¸ˆã¿ãƒ•ãƒ©ã‚°
+    LifeTime: Single; // åœ°é¢ã«è½ã¡ãŸå¾Œã®æ¶ˆæ»…ã‚¿ã‚¤ãƒãƒ¼
+  end;
+
+  { ä¸‰é€£è£…ä¸»ç ²å¡” }
+  TYamatoTurret = class
+    Root: TCastleTransform;
+    BarrelGroup: TCastleTransform;
+    BaseZ: Single;
+    RecoilOffset: Single;
+  end;
+
+  { ä¸»ç ²ãƒ“ãƒ¼ãƒ å¼¾ }
+  TShockBeam = class
     Transform: TCastleBox;
     Velocity: TVector3;
     LifeTime: Single;
   end;
 
-  TSpaceSimView = class(TCastleView)
+  { æ³¢å‹•ç ²ã®çŠ¶æ…‹ }
+  TWaveGunState = (wgsReady, wgsCharging, wgsFiring, wgsCooldown);
+
+  TYamatoBonusView = class(TCastleView)
+  private
+    const
+      GroundY = -80.0;
+      MountainCenterZ = -55.0;
   private
     FViewport: TCastleViewport;
     FShipRoot: TCastleTransform;
     FEngineGlow: TCastleBox;
-    FAsteroids: TObjectList<TCastleSphere>;
-    FLasers: TObjectList<TLaserBolt>;
-    FHudLabel: TCastleLabel;
+    FWaveCore: TCastleBox;
+    FWaveBeam: TCastleBox;
+    FWaveBeamOuter: TCastleBox;
+    FMuzzleLight: TCastlePointLight;
+    FGround: TCastleBox;
 
-    { íŠÍ‚Ì•¨—Ep¨ó‘Ô }
+    { å±±ã«åˆºã•ã‚‹æ£’ï¼ˆãƒãƒ¼ãƒ«ï¼‰ }
+    FPoleRoot: TCastleTransform;
+    FPoleBasePos: TVector3;
+    FPoleVel: TVector3;
+    FPoleTiltAngle: Single;
+    FPoleTiltAxis: TVector3;
+    FInitialPoleSupport: Integer;
+    FCurrentPoleSupport: Integer;
+
+    FTurrets: TObjectList<TYamatoTurret>;
+    FMountain: TObjectList<TMountainParticle>;
+    FBeams: TObjectList<TShockBeam>;
+    FHudLabel: TCastleLabel;
+    FCrosshairLabel: TCastleLabel;
+    FResultLabel: TCastleLabel;
+
+    { è‰¦ä½“ã®ç‰©ç†ãƒ»å§¿å‹¢ }
     FShipQuat: TQuaternion;
     FVelocity: TVector3;
-    FAngularVel: TVector3;   // Œ»İ‚ÌŠp‘¬“x (rad/s) X: Pitch, Y: Yaw, Z: Roll
-    FTargetThrottle: Single; // ƒXƒƒbƒgƒ‹w—ß’l 0.0 .. 1.0
-    FActualThrottle: Single; // ÀÛ‚ÌƒGƒ“ƒWƒ“o—Í 0.0 .. 1.0
-    FScore: Integer;
+    FAngularVel: TVector3;
+    FTargetThrottle: Single;
+    FActualThrottle: Single;
 
-    { ƒJƒƒ‰’x‰„—p }
+    { ã‚²ãƒ¼ãƒ é€²è¡Œãƒ»ã‚¹ã‚³ã‚¢ }
+    FScore: Integer;
+    FTotalParticles: Integer;
+    FDestroyedCount: Integer;
+    FGameOver: Boolean;
+    FAvalancheCheckTimer: Single;
+
+    { ä¸»ç ²æ–‰å°„åˆ¶å¾¡ }
+    FSalvoActive: Boolean;
+    FSalvoTimer: Single;
+    FNextTurretIndex: Integer;
+
+    { æ³¢å‹•ç ²åˆ¶å¾¡ }
+    FWaveState: TWaveGunState;
+    FWaveTimer: Single;
+    FFlashIntensity: Single;
+    FCamShake: Single;
+
+    { ã‚«ãƒ¡ãƒ©é…å»¶ç”¨ }
     FCamPos: TVector3;
     FCamDir: TVector3;
     FCamUp: TVector3;
 
-    procedure BuildBattleship;
-    procedure SpawnAsteroids(const Count: Integer);
-    procedure FireLaser;
+    procedure BuildGround;
+    procedure BuildYamato;
+    function CreateTripleTurret(const Pos: TVector3; const AftFacing: Boolean): TYamatoTurret;
+    procedure BuildBonusMountainAndPole;
+    procedure ClearMountain;
+    function CountPoleSupportParticles: Integer;
+
+    procedure StartSalvo;
+    procedure FireTurret(const Turret: TYamatoTurret);
+    procedure StartWaveGun;
+
     procedure UpdateShipPhysics(const SecondsPassed: Single);
+    procedure UpdateWeapons(const SecondsPassed: Single);
+    procedure UpdateWaveGun(const SecondsPassed: Single);
+    procedure UpdateMountainAndPolePhysics(const SecondsPassed: Single);
+    procedure TriggerAvalancheSupportCheck;
+    procedure UpdateBeams(const SecondsPassed: Single);
     procedure UpdateCamera(const SecondsPassed: Single);
-    procedure UpdateLasers(const SecondsPassed: Single);
-    function CalcDriftAngleDeg: Single;
+
+    procedure BlastParticlesAlongRay(const RayStart, RayDir: TVector3;
+      const MaxDist, BeamRadius, BlastForce: Single; const SecondsPassed: Single);
   public
     procedure Start; override;
     procedure Stop; override;
@@ -51,192 +127,795 @@ type
     function Press(const Event: TInputPressRelease): Boolean; override;
   end;
 
-procedure TSpaceSimView.Start;
+procedure TYamatoBonusView.Start;
 var
-  SunLight: TCastleDirectionalLight;
+  SunLight, FillLight: TCastleDirectionalLight;
 begin
   inherited;
-  FAsteroids := TObjectList<TCastleSphere>.Create(False);
-  FLasers := TObjectList<TLaserBolt>.Create(True);
+  FTurrets := TObjectList<TYamatoTurret>.Create(True);
+  FMountain := TObjectList<TMountainParticle>.Create(True);
+  FBeams := TObjectList<TShockBeam>.Create(True);
 
   FShipQuat := QuatFromAxisAngle(Vector3(0, 1, 0), 0);
   FVelocity := TVector3.Zero;
   FAngularVel := TVector3.Zero;
   FTargetThrottle := 0.0;
   FActualThrottle := 0.0;
-  FScore := 0;
+  FSalvoActive := False;
+  FWaveState := wgsReady;
+  FFlashIntensity := 0.0;
+  FCamShake := 0.0;
 
-  { 1. 3Dƒrƒ…[ƒ|[ƒg }
+  { 1. 3Dãƒ“ãƒ¥ãƒ¼ãƒãƒ¼ãƒˆï¼ˆæ˜ã‚‹ã„ç©ºï¼‰ }
   FViewport := TCastleViewport.Create(FreeAtStop);
   FViewport.FullSize := True;
-  FViewport.BackgroundColor := HexToColor('050811');
+  FViewport.BackgroundColor := HexToColor('7EA6C9');
   InsertFront(FViewport);
 
-  { 2. P¯Œõ }
+  { 2. å¤ªé™½å…‰ã¨ç…§ã‚Šè¿”ã—è£œåŠ©å…‰ }
   SunLight := TCastleDirectionalLight.Create(FreeAtStop);
-  SunLight.Direction := Vector3(-1.0, -0.8, -0.6);
-  SunLight.Color := Vector3(1.0, 0.96, 0.9);
-  SunLight.Intensity := 1.4;
+  SunLight.Direction := Vector3(-0.7, -1.0, -0.5);
+  SunLight.Color := Vector3(1.0, 0.98, 0.95);
+  SunLight.Intensity := 3.2;
   FViewport.Items.Add(SunLight);
 
-  { 3. ‹‘åíŠÍ‚Æ¬˜f¯ƒtƒB[ƒ‹ƒh‚Ì\’z }
-  BuildBattleship;
-  SpawnAsteroids(60);
+  FillLight := TCastleDirectionalLight.Create(FreeAtStop);
+  FillLight.Direction := Vector3(0.6, 0.9, 0.5);
+  FillLight.Color := Vector3(0.85, 0.9, 1.0);
+  FillLight.Intensity := 1.4;
+  FViewport.Items.Add(FillLight);
 
-  { ƒJƒƒ‰‰ŠúˆÊ’u }
-  FCamPos := Vector3(0, 7.5, 24.0);
+  { 3. åœ°é¢ãƒ»ãƒ¤ãƒãƒˆãƒ»æ£’ä»˜ãç ‚åˆ©å±±ã®æ§‹ç¯‰ }
+  BuildGround;
+  BuildYamato;
+  BuildBonusMountainAndPole;
+
+  { 4. ã‚«ãƒ¡ãƒ©åˆæœŸä½ç½® }
+  FCamPos := Vector3(0, GroundY + 34.0, 56.0);
   FCamDir := Vector3(0, 0, -1);
   FCamUp := Vector3(0, 1, 0);
 
-  { 4. ‘€cÈHUD }
+  { 5. HUDãƒ»ç…§æº–ãƒ»çµæœè¡¨ç¤º }
   FHudLabel := TCastleLabel.Create(FreeAtStop);
-  FHudLabel.Color := HexToColor('88C0D0');
+  FHudLabel.Color := HexToColor('1B2230');
   FHudLabel.Anchor(hpLeft, 16);
   FHudLabel.Anchor(vpTop, -16);
   InsertFront(FHudLabel);
+
+  FCrosshairLabel := TCastleLabel.Create(FreeAtStop);
+  FCrosshairLabel.Caption := '+';
+  FCrosshairLabel.Color := HexToColor('E53E3E');
+  FCrosshairLabel.Anchor(hpMiddle, 0);
+  FCrosshairLabel.Anchor(vpMiddle, 0);
+  InsertFront(FCrosshairLabel);
+
+  FResultLabel := TCastleLabel.Create(FreeAtStop);
+  FResultLabel.Color := HexToColor('9B2C2C');
+  FResultLabel.Anchor(hpMiddle, 0);
+  FResultLabel.Anchor(vpMiddle, 70);
+  FResultLabel.Exists := False;
+  InsertFront(FResultLabel);
 end;
 
-procedure TSpaceSimView.Stop;
+procedure TYamatoBonusView.Stop;
 begin
-  FreeAndNil(FLasers);
-  FreeAndNil(FAsteroids);
+  ClearMountain;
+  FreeAndNil(FBeams);
+  FreeAndNil(FMountain);
+  FreeAndNil(FTurrets);
   inherited;
 end;
 
-procedure TSpaceSimView.BuildBattleship;
-var
-  Hull, Bow, Bridge, Wing, SubWing, Turret1, Turret2: TCastleBox;
+procedure TYamatoBonusView.BuildGround;
 begin
-  FShipRoot := TCastleTransform.Create(FreeAtStop);
-  FShipRoot.Translation := Vector3(0, 0, 0);
-  FViewport.Items.Add(FShipRoot);
-
-  { å‘D‘Ìi‘S’·14m‹‰‚É‘åŒ^‰»j }
-  Hull := TCastleBox.Create(FreeAtStop);
-  Hull.Size := Vector3(2.8, 1.8, 12.0);
-  Hull.Color := HexToColor('4C566A');
-  FShipRoot.Add(Hull);
-
-  { ŠÍñ‘•bƒuƒƒbƒN }
-  Bow := TCastleBox.Create(FreeAtStop);
-  Bow.Size := Vector3(2.0, 1.3, 3.0);
-  Bow.Translation := Vector3(0, -0.1, -6.8);
-  Bow.Color := HexToColor('434C5E');
-  FShipRoot.Add(Bow);
-
-  { ‘åŒ^ŠÍ‹´ }
-  Bridge := TCastleBox.Create(FreeAtStop);
-  Bridge.Size := Vector3(1.4, 1.5, 2.8);
-  Bridge.Translation := Vector3(0, 1.4, 2.0);
-  Bridge.Color := HexToColor('D8DEE9');
-  FShipRoot.Add(Bridge);
-
-  { Œã•”ƒƒCƒ“ƒXƒ^ƒrƒ‰ƒCƒU[ }
-  Wing := TCastleBox.Create(FreeAtStop);
-  Wing.Size := Vector3(7.6, 0.3, 3.2);
-  Wing.Translation := Vector3(0, 0.0, 3.6);
-  Wing.Color := HexToColor('3B4252');
-  FShipRoot.Add(Wing);
-
-  { ‚’¼”ö—ƒ }
-  SubWing := TCastleBox.Create(FreeAtStop);
-  SubWing.Size := Vector3(0.3, 3.4, 2.6);
-  SubWing.Translation := Vector3(0, 0.6, 4.2);
-  SubWing.Color := HexToColor('3B4252');
-  FShipRoot.Add(SubWing);
-
-  { ‘æ1E‘æ2å–Cƒ^[ƒŒƒbƒg }
-  Turret1 := TCastleBox.Create(FreeAtStop);
-  Turret1.Size := Vector3(1.0, 0.6, 1.8);
-  Turret1.Translation := Vector3(0, 1.1, -4.2);
-  Turret1.Color := HexToColor('81A1C1');
-  FShipRoot.Add(Turret1);
-
-  Turret2 := TCastleBox.Create(FreeAtStop);
-  Turret2.Size := Vector3(1.1, 0.65, 1.8);
-  Turret2.Translation := Vector3(0, 1.3, -1.6);
-  Turret2.Color := HexToColor('81A1C1');
-  FShipRoot.Add(Turret2);
-
-  { ŠÍ”ö‘åŒ^ƒGƒ“ƒWƒ“ƒmƒYƒ‹ }
-  FEngineGlow := TCastleBox.Create(FreeAtStop);
-  FEngineGlow.Size := Vector3(1.9, 1.1, 0.5);
-  FEngineGlow.Translation := Vector3(0, 0, 6.1);
-  FEngineGlow.Color := HexToColor('5E81AC');
-  FShipRoot.Add(FEngineGlow);
+  FGround := TCastleBox.Create(FreeAtStop);
+  FGround.Size := Vector3(1600.0, 2.0, 1600.0);
+  FGround.Translation := Vector3(0, GroundY - 1.0, 0);
+  FGround.Color := HexToColor('7C8363');
+  FViewport.Items.Add(FGround);
 end;
 
-procedure TSpaceSimView.SpawnAsteroids(const Count: Integer);
+function TYamatoBonusView.CreateTripleTurret(const Pos: TVector3;
+  const AftFacing: Boolean): TYamatoTurret;
 var
+  Turret: TYamatoTurret;
+  Dome, Barrel: TCastleBox;
   I: Integer;
-  Rock: TCastleSphere;
 begin
-  for I := 1 to Count do
+  Turret := TYamatoTurret.Create;
+  Turret.Root := TCastleTransform.Create(FreeAtStop);
+  Turret.Root.Translation := Pos;
+  if AftFacing then
+    Turret.Root.Rotation := Vector4(1, 0, 0, DegToRad(6.0))
+  else
+    Turret.Root.Rotation := Vector4(1, 0, 0, DegToRad(3.0));
+  FShipRoot.Add(Turret.Root);
+
+  Dome := TCastleBox.Create(FreeAtStop);
+  Dome.Size := Vector3(1.25, 0.55, 1.5);
+  Dome.Color := HexToColor('5C6672');
+  Turret.Root.Add(Dome);
+
+  Turret.BarrelGroup := TCastleTransform.Create(FreeAtStop);
+  Turret.BaseZ := -1.35;
+  Turret.BarrelGroup.Translation := Vector3(0, 0.05, Turret.BaseZ);
+  Turret.Root.Add(Turret.BarrelGroup);
+
+  for I := -1 to 1 do
   begin
-    Rock := TCastleSphere.Create(FreeAtStop);
-    Rock.Radius := 2.0 + Random * 4.5;
-    Rock.Translation := Vector3(
-      (Random - 0.5) * 320.0,
-      (Random - 0.5) * 200.0,
-      -40.0 - Random * 320.0
-    );
-    Rock.Color := HexToColor('6E6A6F');
-    FViewport.Items.Add(Rock);
-    FAsteroids.Add(Rock);
+    Barrel := TCastleBox.Create(FreeAtStop);
+    Barrel.Size := Vector3(0.14, 0.14, 1.8);
+    Barrel.Translation := Vector3(I * 0.34, 0, 0);
+    Barrel.Color := HexToColor('3B4252');
+    Turret.BarrelGroup.Add(Barrel);
+  end;
+
+  Result := Turret;
+end;
+
+procedure TYamatoBonusView.BuildYamato;
+var
+  UpperHull, LowerHull, BowBulb: TCastleBox;
+  BridgeBase, BridgeTower, RadarMast, Funnel: TCastleBox;
+  MainWing, SideBulge: TCastleBox;
+begin
+  FShipRoot := TCastleTransform.Create(FreeAtStop);
+  FShipRoot.Translation := Vector3(0, GroundY + 26.0, 28.0);
+  FViewport.Items.Add(FShipRoot);
+
+  UpperHull := TCastleBox.Create(FreeAtStop);
+  UpperHull.Size := Vector3(2.6, 1.1, 14.0);
+  UpperHull.Translation := Vector3(0, 0.35, 0);
+  UpperHull.Color := HexToColor('4A5568');
+  FShipRoot.Add(UpperHull);
+
+  LowerHull := TCastleBox.Create(FreeAtStop);
+  LowerHull.Size := Vector3(2.4, 0.95, 13.4);
+  LowerHull.Translation := Vector3(0, -0.55, 0.2);
+  LowerHull.Color := HexToColor('9E2A2B');
+  FShipRoot.Add(LowerHull);
+
+  BowBulb := TCastleBox.Create(FreeAtStop);
+  BowBulb.Size := Vector3(1.7, 1.4, 2.8);
+  BowBulb.Translation := Vector3(0, -0.1, -7.8);
+  BowBulb.Color := HexToColor('8C2323');
+  FShipRoot.Add(BowBulb);
+
+  FWaveCore := TCastleBox.Create(FreeAtStop);
+  FWaveCore.Size := Vector3(1.05, 1.05, 0.45);
+  FWaveCore.Translation := Vector3(0, -0.05, -9.25);
+  FWaveCore.Color := HexToColor('F6AD55');
+  FShipRoot.Add(FWaveCore);
+
+  { ãƒœãƒ¼ãƒŠã‚¹ã‚¹ãƒ†ãƒ¼ã‚¸ã§ã¯ç‹™ã„ã‚„ã™ã„ã‚ˆã†ãƒ“ãƒ¼ãƒ å¾„ã‚’ã‚„ã‚„çµã£ã¦ç²¾å¯†å°„æ’ƒå¯èƒ½ã«ã™ã‚‹ }
+  FWaveBeam := TCastleBox.Create(FreeAtStop);
+  FWaveBeam.Size := Vector3(2.2, 2.2, 420.0);
+  FWaveBeam.Translation := Vector3(0, -0.05, -219.0);
+  FWaveBeam.Color := Vector4(0.85, 0.96, 1.0, 1.0);
+  FWaveBeam.Exists := False;
+  FShipRoot.Add(FWaveBeam);
+
+  FWaveBeamOuter := TCastleBox.Create(FreeAtStop);
+  FWaveBeamOuter.Size := Vector3(4.2, 4.2, 420.0);
+  FWaveBeamOuter.Translation := Vector3(0, -0.05, -219.0);
+  FWaveBeamOuter.Color := Vector4(0.25, 0.72, 1.0, 0.45);
+  FWaveBeamOuter.Exists := False;
+  FShipRoot.Add(FWaveBeamOuter);
+
+  SideBulge := TCastleBox.Create(FreeAtStop);
+  SideBulge.Size := Vector3(3.3, 0.7, 9.0);
+  SideBulge.Translation := Vector3(0, -0.1, 0.5);
+  SideBulge.Color := HexToColor('3D4654');
+  FShipRoot.Add(SideBulge);
+
+  MainWing := TCastleBox.Create(FreeAtStop);
+  MainWing.Size := Vector3(7.4, 0.22, 3.0);
+  MainWing.Translation := Vector3(0, -0.2, 4.2);
+  MainWing.Color := HexToColor('9E2A2B');
+  FShipRoot.Add(MainWing);
+
+  Funnel := TCastleBox.Create(FreeAtStop);
+  Funnel.Size := Vector3(1.1, 1.3, 1.4);
+  Funnel.Translation := Vector3(0, 1.3, 0.2);
+  Funnel.Color := HexToColor('4A5568');
+  FShipRoot.Add(Funnel);
+
+  BridgeBase := TCastleBox.Create(FreeAtStop);
+  BridgeBase.Size := Vector3(1.5, 1.1, 2.4);
+  BridgeBase.Translation := Vector3(0, 1.3, 2.1);
+  BridgeBase.Color := HexToColor('5A6577');
+  FShipRoot.Add(BridgeBase);
+
+  BridgeTower := TCastleBox.Create(FreeAtStop);
+  BridgeTower.Size := Vector3(1.0, 1.5, 1.4);
+  BridgeTower.Translation := Vector3(0, 2.4, 2.2);
+  BridgeTower.Color := HexToColor('CBD5E0');
+  FShipRoot.Add(BridgeTower);
+
+  RadarMast := TCastleBox.Create(FreeAtStop);
+  RadarMast.Size := Vector3(0.25, 1.4, 0.25);
+  RadarMast.Translation := Vector3(0, 3.7, 2.2);
+  RadarMast.Color := HexToColor('E2E8F0');
+  FShipRoot.Add(RadarMast);
+
+  FTurrets.Add(CreateTripleTurret(Vector3(0, 1.15, -5.0), False));
+  FTurrets.Add(CreateTripleTurret(Vector3(0, 1.55, -2.7), False));
+  FTurrets.Add(CreateTripleTurret(Vector3(0, 1.25,  4.4), True));
+
+  FEngineGlow := TCastleBox.Create(FreeAtStop);
+  FEngineGlow.Size := Vector3(1.6, 1.2, 0.6);
+  FEngineGlow.Translation := Vector3(0, -0.1, 7.1);
+  FEngineGlow.Color := HexToColor('F6AD55');
+  FShipRoot.Add(FEngineGlow);
+
+  FMuzzleLight := TCastlePointLight.Create(FreeAtStop);
+  FMuzzleLight.Translation := Vector3(0, 2.0, -10.5);
+  FMuzzleLight.Color := Vector3(0.5, 0.85, 1.0);
+  FMuzzleLight.Intensity := 0.0;
+  FShipRoot.Add(FMuzzleLight);
+end;
+
+procedure TYamatoBonusView.ClearMountain;
+var
+  P: TMountainParticle;
+begin
+  if FMountain = nil then Exit;
+  for P in FMountain do
+  begin
+    if P.Box <> nil then
+    begin
+      FViewport.Items.Remove(P.Box);
+      FreeAndNil(P.Box);
+    end;
+  end;
+  FMountain.Clear;
+
+  if FPoleRoot <> nil then
+  begin
+    FViewport.Items.Remove(FPoleRoot);
+    FreeAndNil(FPoleRoot);
   end;
 end;
 
-procedure TSpaceSimView.FireLaser;
+function TYamatoBonusView.CountPoleSupportParticles: Integer;
 var
-  Bolt: TLaserBolt;
-  ForwardDir, MuzzlePos: TVector3;
+  P: TMountainParticle;
+  HorizDist: Single;
 begin
-  ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1));
-  MuzzlePos := FShipRoot.Translation + ForwardDir * 8.5 +
-               FShipQuat.Rotate(Vector3(0, 1.0, 0));
-
-  Bolt := TLaserBolt.Create;
-  Bolt.Transform := TCastleBox.Create(FreeAtStop);
-  Bolt.Transform.Size := Vector3(0.24, 0.24, 4.0);
-  Bolt.Transform.Translation := MuzzlePos;
-  Bolt.Transform.Rotation := FShipRoot.Rotation;
-  Bolt.Transform.Color := HexToColor('88C0D0');
-
-  Bolt.Velocity := FVelocity + ForwardDir * 150.0;
-  Bolt.LifeTime := 2.8;
-
-  FViewport.Items.Add(Bolt.Transform);
-  FLasers.Add(Bolt);
+  Result := 0;
+  for P in FMountain do
+  begin
+    { ã¾ã å´©ã‚Œã¦ã„ãªã„ï¼ˆAwake = Falseï¼‰ç²’ã®ã†ã¡ã€ãƒãƒ¼ãƒ«æ ¹å…ƒã®å‘¨å›²ã«ã‚ã‚‹ã‚‚ã®ã‚’æ•°ãˆã‚‹ }
+    if (P.Box <> nil) and (not P.Awake) then
+    begin
+      HorizDist := Sqrt(Sqr(P.Pos.X - FPoleBasePos.X) + Sqr(P.Pos.Z - FPoleBasePos.Z));
+      if (HorizDist <= 7.5) and (P.Pos.Y >= FPoleBasePos.Y - 4.0) then
+        Inc(Result);
+    end;
+  end;
 end;
 
-procedure TSpaceSimView.UpdateShipPhysics(const SecondsPassed: Single);
+procedure TYamatoBonusView.BuildBonusMountainAndPole;
 const
-  MaxThrustAccel   = 11.0; // ‹ŠÍ‚Ì‚½‚ß‰Á‘¬‚ÍŠÉ‚â‚©
-  EngineSpoolRate  = 0.45; // ƒGƒ“ƒWƒ“o—Í‚ªw—ß’l‚É’Ç‚¢‚Â‚­‘¬‚³
-  MaxTurnRate      = 0.36; // Å‘å‰ñ“ª‘¬“x (rad/s à –ñ20“x/•b)
-  AngularSpinUp    = 0.55; // ‘Ç‚ğ“ü‚ê‚Ä‚©‚ç‰ñ‚èn‚ß‚éd‚³i’á‚¢‚Ù‚Ç“İ‚¢j
-  AngularDamping   = 0.38; // ƒL[‚ğ—£‚µ‚Ä‚©‚ç‰ñ“ª‚ª~‚Ü‚é‚Ü‚Å‚ÌŒ¸Ši’á‚¢‚Ù‚Ç‰ñ‚è‘±‚¯‚éj
-  SpaceDrag        = 0.035;// ‹óŠÔŠµ«i’á‚¢‚Ù‚Ç‰¡ŠŠ‚èƒhƒŠƒtƒg‚ª’·‚­c‚éj
+  Layers = 12;       // ç´°ã‹ã„ç²’ã‚’12æ®µç©ã¿ä¸Šã’ã‚‹
+  StepSize = 2.7;    // ç²’ã®é–“éš”ã‚’å°ã•ãè¨­å®š
 var
-  InputDir: TVector3;
-  TargetAngVel: TVector3;
+  Layer, GridX, GridZ, HalfSpan: Integer;
+  DistFromAxis, MaxRadius: Single;
+  P: TMountainParticle;
+  Jitter, RotAxis: TVector3;
+  Shade, MountainTopY: Single;
+  PoleShaft, PoleFlag: TCastleBox;
+begin
+  ClearMountain;
+  FScore := 0;
+  FDestroyedCount := 0;
+  FGameOver := False;
+  FAvalancheCheckTimer := 0.0;
+  if FResultLabel <> nil then
+    FResultLabel.Exists := False;
+
+  { å°ç²’ã§å´©ã‚Œã‚„ã™ã„å††éŒçŠ¶ã®ç ‚å±±ã‚’ç”Ÿæˆ }
+  for Layer := 0 to Layers - 1 do
+  begin
+    HalfSpan := Layers - Layer;
+    MaxRadius := HalfSpan * StepSize;
+
+    for GridX := -HalfSpan to HalfSpan do
+    begin
+      for GridZ := -HalfSpan to HalfSpan do
+      begin
+        DistFromAxis := Sqrt(Sqr(GridX * StepSize) + Sqr(GridZ * StepSize));
+        if DistFromAxis > MaxRadius + (Random - 0.5) * 1.6 then
+          Continue;
+
+        P := TMountainParticle.Create;
+        P.Radius := 1.35 + Random * 0.25; // å°ã•ã„ç²’
+
+        Jitter := Vector3(
+          (Random - 0.5) * 0.7,
+          (Random - 0.5) * 0.3,
+          (Random - 0.5) * 0.7
+        );
+
+        P.Pos := Vector3(
+          GridX * StepSize + Jitter.X,
+          GroundY + P.Radius + Layer * (StepSize * 0.92) + Jitter.Y,
+          MountainCenterZ + GridZ * StepSize + Jitter.Z
+        );
+        P.Vel := TVector3.Zero;
+        P.Awake := False;
+        P.Scored := False;
+        P.LifeTime := 8.0 + Random * 3.0;
+
+        P.Box := TCastleBox.Create(nil);
+        P.Box.Size := Vector3(P.Radius * 1.9, P.Radius * 1.9, P.Radius * 1.9);
+        P.Box.Translation := P.Pos;
+
+        RotAxis := Vector3(Random - 0.5, Random - 0.5, Random - 0.5);
+        if RotAxis.IsZero then
+          RotAxis := Vector3(0, 1, 0)
+        else
+          RotAxis := RotAxis.Normalize;
+        P.Box.Rotation := Vector4(RotAxis, Random * Pi);
+
+        { ç ‚åˆ©ãƒ»å°çŸ³é¢¨ã®æ˜ã‚‹ã„ã‚°ãƒ©ãƒ‡ãƒ¼ã‚·ãƒ§ãƒ³ }
+        Shade := 0.52 + (Layer / Layers) * 0.35 + (Random - 0.5) * 0.08;
+        P.Box.Color := Vector4(Shade * 1.08, Shade * 0.96, Shade * 0.78, 1.0);
+
+        FViewport.Items.Add(P.Box);
+        FMountain.Add(P);
+      end;
+    end;
+  end;
+
+  FTotalParticles := FMountain.Count;
+
+  { å±±é ‚ã€œä¸­è…¹ã«æ·±ãå·®ã—è¾¼ã‚€ã€Œæ£’ï¼ˆãƒãƒ¼ãƒ«ï¼‰ã€ã‚’è¨­ç½® }
+  MountainTopY := GroundY + Layers * (StepSize * 0.92);
+  FPoleBasePos := Vector3(0, MountainTopY - 12.0, MountainCenterZ);
+  FPoleVel := TVector3.Zero;
+  FPoleTiltAngle := 0.0;
+  FPoleTiltAxis := Vector3(1, 0, 0);
+
+  FPoleRoot := TCastleTransform.Create(nil);
+  FPoleRoot.Translation := FPoleBasePos;
+  FViewport.Items.Add(FPoleRoot);
+
+  { ãƒãƒ¼ãƒ«æœ¬ä½“ï¼ˆæ ¹å…ƒã‚’åŸºæº–ç‚¹ã«ã—ã¦ä¸Šã¸26mä¼¸ã³ã‚‹ï¼‰ }
+  PoleShaft := TCastleBox.Create(FPoleRoot);
+  PoleShaft.Size := Vector3(1.1, 26.0, 1.1);
+  PoleShaft.Translation := Vector3(0, 13.0, 0);
+  PoleShaft.Color := HexToColor('E53E3E'); // ç›®ç«‹ã¤é®®ã‚„ã‹ãªèµ¤è‰²
+  FPoleRoot.Add(PoleShaft);
+
+  { ãƒãƒ¼ãƒ«å…ˆç«¯ã®ãƒ•ãƒ©ãƒƒã‚°ï¼ˆå€’ã‚Œå§‹ã‚ãŒã™ãåˆ†ã‹ã‚‹ç›®å°ï¼‰ }
+  PoleFlag := TCastleBox.Create(FPoleRoot);
+  PoleFlag.Size := Vector3(5.0, 2.6, 0.3);
+  PoleFlag.Translation := Vector3(2.5, 24.5, 0);
+  PoleFlag.Color := HexToColor('F6E05E');
+  FPoleRoot.Add(PoleFlag);
+
+  { åˆæœŸçŠ¶æ…‹ã§ãƒãƒ¼ãƒ«ã‚’æ”¯ãˆã¦ã„ã‚‹ç ‚åˆ©ã®ç²’æ•°ã‚’è¨˜éŒ² }
+  FInitialPoleSupport := Max(1, CountPoleSupportParticles);
+  FCurrentPoleSupport := FInitialPoleSupport;
+end;
+
+procedure TYamatoBonusView.StartSalvo;
+begin
+  if FGameOver then Exit;
+  FSalvoActive := True;
+  FSalvoTimer := 0.0;
+  FNextTurretIndex := 0;
+end;
+
+procedure TYamatoBonusView.FireTurret(const Turret: TYamatoTurret);
+var
+  I: Integer;
+  ForwardDir, RightDir, UpDir: TVector3;
+  TurretWorldPos, MuzzlePos: TVector3;
+  Beam: TShockBeam;
+begin
+  ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1));
+  RightDir := FShipQuat.Rotate(Vector3(1, 0, 0));
+  UpDir := FShipQuat.Rotate(Vector3(0, 1, 0));
+
+  TurretWorldPos := FShipRoot.Translation + FShipQuat.Rotate(Turret.Root.Translation);
+
+  for I := -1 to 1 do
+  begin
+    MuzzlePos := TurretWorldPos +
+                 RightDir * (I * 0.34) +
+                 UpDir * 0.25 +
+                 ForwardDir * 2.4;
+
+    Beam := TShockBeam.Create;
+    Beam.Transform := TCastleBox.Create(FreeAtStop);
+    Beam.Transform.Size := Vector3(0.20, 0.20, 6.5);
+    Beam.Transform.Translation := MuzzlePos;
+    Beam.Transform.Rotation := FShipRoot.Rotation;
+    Beam.Transform.Color := HexToColor('FBD38D');
+
+    Beam.Velocity := FVelocity + ForwardDir * 210.0;
+    Beam.LifeTime := 2.4;
+
+    FViewport.Items.Add(Beam.Transform);
+    FBeams.Add(Beam);
+  end;
+
+  Turret.RecoilOffset := 0.65;
+  FMuzzleLight.Color := Vector3(1.0, 0.85, 0.35);
+  FFlashIntensity := 180.0;
+  FCamShake := Max(FCamShake, 0.30);
+end;
+
+procedure TYamatoBonusView.StartWaveGun;
+begin
+  if FGameOver or (FWaveState <> wgsReady) then
+    Exit;
+  FWaveState := wgsCharging;
+  FWaveTimer := 1.6;
+end;
+
+procedure TYamatoBonusView.BlastParticlesAlongRay(const RayStart, RayDir: TVector3;
+  const MaxDist, BeamRadius, BlastForce: Single; const SecondsPassed: Single);
+var
+  P: TMountainParticle;
+  ToParticle, ClosestPoint, RadialOut, PushDir: TVector3;
+  Proj, DistToAxis: Single;
+begin
+  if FGameOver then Exit;
+
+  for P in FMountain do
+  begin
+    if P.Box = nil then Continue;
+
+    ToParticle := P.Pos - RayStart;
+    Proj := ToParticle.X * RayDir.X + ToParticle.Y * RayDir.Y + ToParticle.Z * RayDir.Z;
+
+    if (Proj < 0.0) or (Proj > MaxDist) then
+      Continue;
+
+    ClosestPoint := RayStart + RayDir * Proj;
+    DistToAxis := PointsDistance(P.Pos, ClosestPoint);
+
+    if DistToAxis <= BeamRadius + P.Radius then
+    begin
+      P.Awake := True;
+
+      if not P.Scored then
+      begin
+        P.Scored := True;
+        Inc(FDestroyedCount);
+        Inc(FScore, 100);
+      end;
+
+      RadialOut := P.Pos - ClosestPoint;
+      if RadialOut.IsZero then
+        RadialOut := Vector3(Random - 0.5, 1.0, Random - 0.5)
+      else
+        RadialOut := RadialOut.Normalize;
+
+      PushDir := (RayDir * 0.65 + RadialOut * 1.2 + Vector3(0, 0.35, 0)).Normalize;
+      P.Vel := P.Vel + PushDir * (BlastForce * SecondsPassed);
+      P.Box.Color := Vector4(1.0, 0.72, 0.35, 1.0);
+    end;
+  end;
+end;
+
+procedure TYamatoBonusView.TriggerAvalancheSupportCheck;
+var
+  I, J: Integer;
+  P, Other: TMountainParticle;
+  HasSupport: Boolean;
+  Dx, Dz, Dy: Single;
+begin
+  { ä¸‹ã®ç²’ãŒå´©ã‚Œã¦æ”¯ãˆã‚’å¤±ã£ãŸä¸Šã®ç²’ã‚’é€£é–çš„ã«å´©è½ï¼ˆé›ªå´©ï¼‰ã•ã›ã‚‹ }
+  for I := 0 to FMountain.Count - 1 do
+  begin
+    P := FMountain[I];
+    if (P.Box = nil) or P.Awake then
+      Continue;
+
+    { åœ°é¢ã«æ¥ã—ã¦ã„ã‚‹æœ€ä¸‹æ®µã¯å´©ã‚Œãªã„ }
+    if P.Pos.Y <= GroundY + P.Radius * 2.2 then
+      Continue;
+
+    HasSupport := False;
+    for J := 0 to FMountain.Count - 1 do
+    begin
+      if I = J then Continue;
+      Other := FMountain[J];
+      if (Other.Box = nil) or Other.Awake then
+        Continue;
+
+      Dy := P.Pos.Y - Other.Pos.Y;
+      if (Dy > 0.3) and (Dy <= P.Radius * 2.5) then
+      begin
+        Dx := Abs(P.Pos.X - Other.Pos.X);
+        Dz := Abs(P.Pos.Z - Other.Pos.Z);
+        if (Dx <= P.Radius * 2.1) and (Dz <= P.Radius * 2.1) then
+        begin
+          HasSupport := True;
+          Break;
+        end;
+      end;
+    end;
+
+    { æ”¯ãˆãŒãªããªã£ãŸã‚‰æ»‘ã‚Šè½ã¡å§‹ã‚ã‚‹ï¼ }
+    if not HasSupport then
+    begin
+      P.Awake := True;
+      { æ»‘ã‚Šã‚„ã™ã„ã‚ˆã†å¤–å´ã¸åˆé€Ÿã‚’ä¸ãˆã‚‹ }
+      P.Vel := Vector3(
+        (P.Pos.X) * 0.35 + (Random - 0.5) * 2.0,
+        -1.5,
+        (P.Pos.Z - MountainCenterZ) * 0.35 + (Random - 0.5) * 2.0
+      );
+      if (not P.Scored) and (not FGameOver) then
+      begin
+        P.Scored := True;
+        Inc(FDestroyedCount);
+        Inc(FScore, 100);
+      end;
+    end;
+  end;
+end;
+
+procedure TYamatoBonusView.UpdateWaveGun(const SecondsPassed: Single);
+var
+  ChargeRatio, Pulse: Single;
+  MuzzleWorldPos, ForwardDir: TVector3;
+begin
+  if FGameOver then
+  begin
+    FWaveBeam.Exists := False;
+    FWaveBeamOuter.Exists := False;
+    Exit;
+  end;
+
+  case FWaveState of
+    wgsReady:
+      begin
+        FWaveCore.Color := HexToColor('F6AD55');
+        FWaveCore.Size := Vector3(1.05, 1.05, 0.45);
+        FWaveBeam.Exists := False;
+        FWaveBeamOuter.Exists := False;
+      end;
+
+    wgsCharging:
+      begin
+        FWaveTimer := FWaveTimer - SecondsPassed;
+        ChargeRatio := 1.0 - EnsureRange(FWaveTimer / 1.6, 0.0, 1.0);
+
+        FWaveCore.Color := Vector4(0.3 + ChargeRatio * 0.7, 0.7 + ChargeRatio * 0.3, 1.0, 1.0);
+        FWaveCore.Size := Vector3(1.05 + ChargeRatio * 1.1, 1.05 + ChargeRatio * 1.1, 0.45 + ChargeRatio * 0.6);
+
+        FMuzzleLight.Color := Vector3(0.3, 0.8, 1.0);
+        FFlashIntensity := 80.0 + ChargeRatio * 240.0;
+        FCamShake := Max(FCamShake, ChargeRatio * 0.18);
+
+        if FWaveTimer <= 0 then
+        begin
+          FWaveState := wgsFiring;
+          FWaveTimer := 1.8;
+          FWaveBeam.Exists := True;
+          FWaveBeamOuter.Exists := True;
+        end;
+      end;
+
+    wgsFiring:
+      begin
+        FWaveTimer := FWaveTimer - SecondsPassed;
+        Pulse := 1.0 + Sin(FWaveTimer * 45.0) * 0.15;
+        FWaveBeam.Size := Vector3(2.2 * Pulse, 2.2 * Pulse, 420.0);
+        FWaveBeamOuter.Size := Vector3(4.2 * Pulse, 4.2 * Pulse, 420.0);
+
+        FMuzzleLight.Color := Vector3(0.45, 0.88, 1.0);
+        FFlashIntensity := 400.0;
+        FCamShake := 0.65;
+
+        ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1));
+        MuzzleWorldPos := FShipRoot.Translation + ForwardDir * 9.0;
+        BlastParticlesAlongRay(MuzzleWorldPos, ForwardDir, 420.0, 6.2, 135.0, SecondsPassed);
+
+        if FWaveTimer <= 0 then
+        begin
+          FWaveBeam.Exists := False;
+          FWaveBeamOuter.Exists := False;
+          FWaveState := wgsCooldown;
+          FWaveTimer := 2.0;
+        end;
+      end;
+
+    wgsCooldown:
+      begin
+        FWaveTimer := FWaveTimer - SecondsPassed;
+        FWaveCore.Color := HexToColor('718096');
+        FWaveCore.Size := Vector3(1.05, 1.05, 0.45);
+        if FWaveTimer <= 0 then
+          FWaveState := wgsReady;
+      end;
+  end;
+end;
+
+procedure TYamatoBonusView.UpdateMountainAndPolePhysics(const SecondsPassed: Single);
+const
+  Gravity = 28.0;
+var
+  I, J: Integer;
+  P, Other: TMountainParticle;
+  Diff: TVector3;
+  Dist, MinDist: Single;
+  SupportRatio: Single;
+begin
+  { 0.12ç§’ã”ã¨ã«æ”¯ãˆã‚’å¤±ã£ãŸç²’ã®é€£é–å´©è½ã‚’ãƒã‚§ãƒƒã‚¯ }
+  FAvalancheCheckTimer := FAvalancheCheckTimer - SecondsPassed;
+  if FAvalancheCheckTimer <= 0 then
+  begin
+    TriggerAvalancheSupportCheck;
+    FAvalancheCheckTimer := 0.12;
+  end;
+
+  for I := FMountain.Count - 1 downto 0 do
+  begin
+    P := FMountain[I];
+    if not P.Awake then
+      Continue;
+
+    { é‡åŠ›è½ä¸‹ }
+    P.Vel.Y := P.Vel.Y - Gravity * SecondsPassed;
+
+    { ä»–ã®ç²’ã¨ã®æ¥è§¦åç™ºï¼ˆç²’åŒå£«ãŒæ»‘ã‚Šè½ã¡ã‚‹æŒ™å‹•ï¼‰ }
+    for J := 0 to FMountain.Count - 1 do
+    begin
+      if I = J then Continue;
+      Other := FMountain[J];
+      if Other.Box = nil then Continue;
+
+      Diff := P.Pos - Other.Pos;
+      MinDist := P.Radius + Other.Radius;
+      if (Abs(Diff.X) < MinDist) and (Abs(Diff.Y) < MinDist) and (Abs(Diff.Z) < MinDist) then
+      begin
+        Dist := Diff.Length;
+        if (Dist > 0.001) and (Dist < MinDist) then
+        begin
+          Diff := Diff / Dist;
+          { æ‘©æ“¦ã‚’ã»ã¼ã‚¼ãƒ­ã«ã—ã¦å¤–å´ã¸æ»‘ã‚‰ã›ã‚‹ }
+          P.Vel := P.Vel + Diff * (32.0 * SecondsPassed);
+          P.Pos := P.Pos + Diff * ((MinDist - Dist) * 0.45);
+        end;
+      end;
+    end;
+
+    P.Pos := P.Pos + P.Vel * SecondsPassed;
+
+    { åœ°é¢ã¨ã®ãƒã‚¦ãƒ³ãƒ‰ï¼†é«˜ã‚¹ãƒªãƒƒãƒ—æ»‘èµ°ï¼ˆæ‘©æ“¦ä¿‚æ•°ã‚’æ¥µå°ã«è¨­å®šï¼‰ }
+    if P.Pos.Y < GroundY + P.Radius then
+    begin
+      P.Pos.Y := GroundY + P.Radius;
+      P.Vel.Y := -P.Vel.Y * 0.28;
+      P.Vel.X := P.Vel.X * 0.975; // éå¸¸ã«æ»‘ã‚Šã‚„ã™ã„
+      P.Vel.Z := P.Vel.Z * 0.975;
+    end;
+
+    P.Box.Translation := P.Pos;
+
+    P.LifeTime := P.LifeTime - SecondsPassed;
+    if P.LifeTime < 1.5 then
+    begin
+      P.Box.Scale := Vector3(
+        Max(0.01, P.LifeTime / 1.5),
+        Max(0.01, P.LifeTime / 1.5),
+        Max(0.01, P.LifeTime / 1.5)
+      );
+    end;
+
+    if P.LifeTime <= 0 then
+    begin
+      FViewport.Items.Remove(P.Box);
+      FreeAndNil(P.Box);
+      FMountain.Delete(I);
+    end;
+  end;
+
+  { ãƒãƒ¼ãƒ«ã®æ”¯æŒçŠ¶æ…‹ãƒã‚§ãƒƒã‚¯ }
+  FCurrentPoleSupport := CountPoleSupportParticles;
+  SupportRatio := FCurrentPoleSupport / FInitialPoleSupport;
+
+  { ãƒãƒ¼ãƒ«ã‚’æ”¯ãˆã‚‹ç ‚åˆ©ãŒ70%æœªæº€ã«ãªã£ãŸã‚‰æ”¯ãˆã‚’å¤±ã„ã€æ£’ãŒå´©ã‚Œå‹•ã„ã¦ã‚²ãƒ¼ãƒ çµ‚äº†ï¼ }
+  if (not FGameOver) and (SupportRatio < 0.70) then
+  begin
+    FGameOver := True;
+    FPoleTiltAxis := Vector3(Random - 0.5, 0, Random - 0.5).Normalize;
+    FPoleVel := Vector3(FPoleTiltAxis.Z * 5.0, -4.0, -FPoleTiltAxis.X * 5.0);
+
+    FResultLabel.Caption := Format(
+      'GAME OVER - æ£’ãŒå´©ã‚Œã¦å‹•ãã¾ã—ãŸï¼'#10 +
+      'æœ€çµ‚ãƒœãƒ¼ãƒŠã‚¹å¾—ç‚¹: %d ç‚¹  [Rã‚­ãƒ¼ã§å†æŒ‘æˆ¦]',
+      [FScore]
+    );
+    FResultLabel.Exists := True;
+  end;
+
+  { ã‚²ãƒ¼ãƒ çµ‚äº†å¾Œã®æ£’ã®å€’å£Šã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ }
+  if FGameOver and (FPoleRoot <> nil) then
+  begin
+    FPoleTiltAngle := Min(Pi * 0.52, FPoleTiltAngle + SecondsPassed * 1.4);
+    FPoleVel.Y := FPoleVel.Y - Gravity * 0.5 * SecondsPassed;
+    FPoleBasePos := FPoleBasePos + FPoleVel * SecondsPassed;
+    if FPoleBasePos.Y < GroundY + 0.6 then
+    begin
+      FPoleBasePos.Y := GroundY + 0.6;
+      FPoleVel := TVector3.Zero;
+    end;
+    FPoleRoot.Translation := FPoleBasePos;
+    FPoleRoot.Rotation := Vector4(FPoleTiltAxis, FPoleTiltAngle);
+  end;
+end;
+
+procedure TYamatoBonusView.UpdateWeapons(const SecondsPassed: Single);
+const
+  TurretFireInterval = 0.09;
+var
+  Turret: TYamatoTurret;
+begin
+  if FSalvoActive then
+  begin
+    FSalvoTimer := FSalvoTimer - SecondsPassed;
+    if FSalvoTimer <= 0 then
+    begin
+      if FNextTurretIndex < FTurrets.Count then
+      begin
+        FireTurret(FTurrets[FNextTurretIndex]);
+        Inc(FNextTurretIndex);
+        FSalvoTimer := TurretFireInterval;
+      end
+      else
+        FSalvoActive := False;
+    end;
+  end;
+
+  for Turret in FTurrets do
+  begin
+    if Turret.RecoilOffset > 0 then
+    begin
+      Turret.RecoilOffset := Max(0.0, Turret.RecoilOffset - SecondsPassed * 1.8);
+      Turret.BarrelGroup.Translation := Vector3(0, 0.05, Turret.BaseZ + Turret.RecoilOffset);
+    end;
+  end;
+
+  if FFlashIntensity > 0 then
+  begin
+    FFlashIntensity := Max(0.0, FFlashIntensity - SecondsPassed * 950.0);
+    FMuzzleLight.Intensity := FFlashIntensity;
+  end;
+end;
+
+procedure TYamatoBonusView.UpdateShipPhysics(const SecondsPassed: Single);
+const
+  MaxThrustAccel   = 11.0;
+  EngineSpoolRate  = 0.45;
+  MaxTurnRate      = 0.34;
+  AngularSpinUp    = 0.50;
+  AngularDamping   = 0.35;
+  SpaceDrag        = 0.035;
+  MinShipAltitude  = GroundY + 2.5;
+var
+  InputDir, TargetAngVel: TVector3;
   ResponseRate: Single;
   DeltaQuat: TQuaternion;
-  ForwardDir: TVector3;
-  Axis: TVector3;
+  ForwardDir, NextPos, Axis: TVector3;
   Angle: Single;
 begin
-  { ƒXƒƒbƒgƒ‹w—ß’l‘€ì (W / S) }
   if Container.Pressed[keyW] then
     FTargetThrottle := Min(1.0, FTargetThrottle + SecondsPassed * 0.4);
   if Container.Pressed[keyS] then
     FTargetThrottle := Max(0.0, FTargetThrottle - SecondsPassed * 0.4);
 
-  { ÀƒGƒ“ƒWƒ“o—Í‚Íw—ß’l‚Ö’x‚ê‚Ä’Ç] }
   FActualThrottle := FActualThrottle +
     (FTargetThrottle - FActualThrottle) * Min(1.0, SecondsPassed * EngineSpoolRate);
 
-  { p¨§Œä“ü—Í }
   InputDir := TVector3.Zero;
   if Container.Pressed[keyArrowUp] then
     InputDir.X := -1.0;
@@ -247,13 +926,11 @@ begin
   if Container.Pressed[keyArrowRight] then
     InputDir.Y := -1.0;
   if Container.Pressed[keyQ] then
-    InputDir.Z := 1.2;
+    InputDir.Z := 1.1;
   if Container.Pressed[keyE] then
-    InputDir.Z := -1.2;
+    InputDir.Z := -1.1;
 
   TargetAngVel := InputDir * MaxTurnRate;
-
-  { “ü—Í’†(AngularSpinUp)‚Æ–³“ü—Í’†(AngularDamping)‚Å‰“š‘¬“x‚ğ•ª‚¯A‹ŠÍ‚ÌŠµ«‚ğ•\Œ» }
   if not InputDir.IsZero then
     ResponseRate := AngularSpinUp
   else
@@ -261,7 +938,6 @@ begin
 
   FAngularVel := Lerp(Min(1.0, SecondsPassed * ResponseRate), FAngularVel, TargetAngVel);
 
-  { ƒNƒH[ƒ^ƒjƒIƒ“‚Éƒ[ƒJƒ‹Šp‘¬“x‚ğ“K—p }
   if not FAngularVel.IsZero then
   begin
     DeltaQuat :=
@@ -274,122 +950,135 @@ begin
   FShipQuat.ToAxisAngle(Axis, Angle);
   FShipRoot.Rotation := Vector4(Axis, Angle);
 
-  { ŠÍñ•ûŒü‚Ö‚Ì„—Í‚Æ‹­‚¢Šµ«ˆÚ“® }
   ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1));
   FVelocity := FVelocity + ForwardDir * (FActualThrottle * MaxThrustAccel * SecondsPassed);
   FVelocity := FVelocity * Max(0.0, 1.0 - SpaceDrag * SecondsPassed);
 
-  FShipRoot.Translation := FShipRoot.Translation + FVelocity * SecondsPassed;
+  NextPos := FShipRoot.Translation + FVelocity * SecondsPassed;
+  if NextPos.Y < MinShipAltitude then
+  begin
+    NextPos.Y := MinShipAltitude;
+    if FVelocity.Y < 0 then
+      FVelocity.Y := 0;
+  end;
 
-  { Ào—Í‚É‰‚¶‚½ƒGƒ“ƒWƒ“”­Œõ }
+  FShipRoot.Translation := NextPos;
+  FGround.Translation := Vector3(NextPos.X, GroundY - 1.0, NextPos.Z);
+
   FEngineGlow.Color := Vector4(
-    0.2 + FActualThrottle * 0.4,
-    0.5 + FActualThrottle * 0.5,
-    0.9 + FActualThrottle * 0.1,
+    0.8 + FActualThrottle * 0.2,
+    0.35 + FActualThrottle * 0.55,
+    0.1 + FActualThrottle * 0.5,
     1.0
   );
 end;
 
-procedure TSpaceSimView.UpdateCamera(const SecondsPassed: Single);
-const
-  CameraLag = 3.2; // ƒJƒƒ‰‚Ì’Ç]’x‚êi’á‚¢‚Ù‚Ç‰ñ“ª‚ÉŠÍ‘Ì‚ª‰æ–Ê“à‚Å‘å‚«‚­ŒX‚­j
+procedure TYamatoBonusView.UpdateBeams(const SecondsPassed: Single);
 var
-  ForwardDir, UpDir, DesiredCamPos: TVector3;
+  I, J: Integer;
+  Beam: TShockBeam;
+  P: TMountainParticle;
+  Hit: Boolean;
+begin
+  for I := FBeams.Count - 1 downto 0 do
+  begin
+    Beam := FBeams[I];
+    Beam.LifeTime := Beam.LifeTime - SecondsPassed;
+    Beam.Transform.Translation := Beam.Transform.Translation + Beam.Velocity * SecondsPassed;
+
+    Hit := Beam.Transform.Translation.Y <= GroundY;
+
+    if not Hit then
+    begin
+      for J := 0 to FMountain.Count - 1 do
+      begin
+        P := FMountain[J];
+        if (P.Box <> nil) and (PointsDistance(Beam.Transform.Translation, P.Pos) <= P.Radius + 1.0) then
+        begin
+          BlastParticlesAlongRay(Beam.Transform.Translation - Beam.Velocity.Normalize * 2.0,
+            Beam.Velocity.Normalize, 10.0, 3.8, 40.0, 0.25);
+          Hit := True;
+          Break;
+        end;
+      end;
+    end;
+
+    if Hit or (Beam.LifeTime <= 0) then
+    begin
+      FViewport.Items.Remove(Beam.Transform);
+      Beam.Transform.Free;
+      FBeams.Delete(I);
+    end;
+  end;
+end;
+
+procedure TYamatoBonusView.UpdateCamera(const SecondsPassed: Single);
+const
+  CameraLag = 3.2;
+var
+  ForwardDir, UpDir, DesiredCamPos, ShakeOffset: TVector3;
   LerpFactor: Single;
 begin
   ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1));
   UpDir := FShipQuat.Rotate(Vector3(0, 1, 0));
 
-  DesiredCamPos := FShipRoot.Translation - ForwardDir * 24.0 + UpDir * 7.2;
+  DesiredCamPos := FShipRoot.Translation - ForwardDir * 27.0 + UpDir * 8.5;
+  if DesiredCamPos.Y < GroundY + 1.5 then
+    DesiredCamPos.Y := GroundY + 1.5;
 
   LerpFactor := Min(1.0, SecondsPassed * CameraLag);
   FCamPos := Lerp(LerpFactor, FCamPos, DesiredCamPos);
   FCamDir := Lerp(LerpFactor, FCamDir, ForwardDir).Normalize;
   FCamUp := Lerp(LerpFactor, FCamUp, UpDir).Normalize;
 
-  FViewport.Camera.SetView(FCamPos, FCamDir, FCamUp);
-end;
-
-procedure TSpaceSimView.UpdateLasers(const SecondsPassed: Single);
-var
-  I, J: Integer;
-  Bolt: TLaserBolt;
-  Rock: TCastleSphere;
-  Hit: Boolean;
-begin
-  for I := FLasers.Count - 1 downto 0 do
+  ShakeOffset := TVector3.Zero;
+  if FCamShake > 0 then
   begin
-    Bolt := FLasers[I];
-    Bolt.LifeTime := Bolt.LifeTime - SecondsPassed;
-    Bolt.Transform.Translation := Bolt.Transform.Translation + Bolt.Velocity * SecondsPassed;
-
-    Hit := False;
-    for J := FAsteroids.Count - 1 downto 0 do
-    begin
-      Rock := FAsteroids[J];
-      if PointsDistance(Bolt.Transform.Translation, Rock.Translation) <= Rock.Radius + 1.0 then
-      begin
-        Rock.Translation := FShipRoot.Translation + Vector3(
-          (Random - 0.5) * 300.0,
-          (Random - 0.5) * 180.0,
-          -150.0 - Random * 200.0
-        );
-        Inc(FScore, 100);
-        Hit := True;
-        Break;
-      end;
-    end;
-
-    if Hit or (Bolt.LifeTime <= 0) then
-    begin
-      FViewport.Items.Remove(Bolt.Transform);
-      Bolt.Transform.Free;
-      FLasers.Delete(I);
-    end;
+    ShakeOffset := Vector3(
+      (Random - 0.5) * FCamShake,
+      (Random - 0.5) * FCamShake,
+      (Random - 0.5) * FCamShake
+    );
+    FCamShake := Max(0.0, FCamShake - SecondsPassed * 1.8);
   end;
+
+  FViewport.Camera.SetView(FCamPos + ShakeOffset, FCamDir, FCamUp);
 end;
 
-function TSpaceSimView.CalcDriftAngleDeg: Single;
+procedure TYamatoBonusView.Update(const SecondsPassed: Single; var HandleInput: Boolean);
 var
-  Speed: Single;
-  ForwardDir, VelDir: TVector3;
-  Dot: Single;
-begin
-  Speed := FVelocity.Length;
-  if Speed < 0.5 then
-    Exit(0.0);
-
-  ForwardDir := FShipQuat.Rotate(Vector3(0, 0, -1)).Normalize;
-  VelDir := FVelocity / Speed;
-  Dot := ForwardDir.X * VelDir.X + ForwardDir.Y * VelDir.Y + ForwardDir.Z * VelDir.Z;
-  Dot := EnsureRange(Dot, -1.0, 1.0);
-  Result := RadToDeg(ArcCos(Dot));
-end;
-
-procedure TSpaceSimView.Update(const SecondsPassed: Single; var HandleInput: Boolean);
+  WaveStatusText: string;
+  SupportPct: Single;
 begin
   inherited;
   UpdateShipPhysics(SecondsPassed);
+  UpdateWeapons(SecondsPassed);
+  UpdateWaveGun(SecondsPassed);
+  UpdateBeams(SecondsPassed);
+  UpdateMountainAndPolePhysics(SecondsPassed);
   UpdateCamera(SecondsPassed);
-  UpdateLasers(SecondsPassed);
+
+  case FWaveState of
+    wgsReady:    WaveStatusText := 'å……å¡«å®Œäº† [Bã‚­ãƒ¼]';
+    wgsCharging: WaveStatusText := Format('å……å¡«ä¸­... %.1fs', [Max(0.0, FWaveTimer)]);
+    wgsFiring:   WaveStatusText := 'ç…§å°„ä¸­ï¼ï¼';
+    wgsCooldown: WaveStatusText := Format('å†·å´ä¸­... %.1fs', [Max(0.0, FWaveTimer)]);
+  end;
+
+  SupportPct := EnsureRange((FCurrentPoleSupport / FInitialPoleSupport) * 100.0, 0.0, 100.0);
 
   FHudLabel.Caption := Format(
-    'ƒXƒƒbƒgƒ‹w—ß: %3.0f%% (Ào—Í: %3.0f%%)  |  ‘Î‹ó‘¬“x: %5.1f m/s (ƒhƒŠƒtƒgŠp: %4.1f‹)  |  ƒXƒRƒA: %d'#10 +
-    '‰ñ“ªŠp‘¬“x [Pitch: %+5.1f‹/s  Yaw: %+5.1f‹/s  Roll: %+5.1f‹/s]  |  X:‹@ŠÖ’â~  Space:å–C',
+    '[BONUS STAGE: æ£’å€’ã—å±±å´©ã—]  SCORE: %d  |  æ£’ã®å®‰å®šåº¦: %3.0f%% (70%%æœªæº€ã§å€’å£Š)  |  æ³¢å‹•ç ²: %s'#10 +
+    'B: æ³¢å‹•ç ²  |  Space: ä¸‰é€£è£…ä¸»ç ²  |  R: ãƒªã‚»ãƒƒãƒˆ  |  çŸ¢å°ãƒ»Q/E: æ“èˆµ  |  W/S: æ¨åŠ› (X:åœæ­¢)',
     [
-      FTargetThrottle * 100.0,
-      FActualThrottle * 100.0,
-      FVelocity.Length,
-      CalcDriftAngleDeg,
       FScore,
-      RadToDeg(FAngularVel.X),
-      RadToDeg(FAngularVel.Y),
-      RadToDeg(FAngularVel.Z)
+      SupportPct,
+      WaveStatusText
     ]
   );
 end;
 
-function TSpaceSimView.Press(const Event: TInputPressRelease): Boolean;
+function TYamatoBonusView.Press(const Event: TInputPressRelease): Boolean;
 begin
   Result := inherited;
   if Result then Exit;
@@ -400,25 +1089,38 @@ begin
     Exit(True);
   end;
 
+  if Event.IsKey(keyB) then
+  begin
+    StartWaveGun;
+    Exit(True);
+  end;
+
   if Event.IsKey(keySpace) then
   begin
-    FireLaser;
+    if not FSalvoActive then
+      StartSalvo;
+    Exit(True);
+  end;
+
+  if Event.IsKey(keyR) then
+  begin
+    BuildBonusMountainAndPole;
     Exit(True);
   end;
 end;
 
 var
   Window: TCastleWindow;
-  SimView: TSpaceSimView;
+  BonusView: TYamatoBonusView;
 begin
   Randomize;
   Window := TCastleWindow.Create(Application);
-  Window.Caption := 'Castle Game Engine - Heavy Space Battleship Simulator';
+  Window.Caption := 'Castle Game Engine - Yamato Bonus Stage (Stick-Pulling)';
   Window.Width := 1280;
   Window.Height := 720;
 
-  SimView := TSpaceSimView.Create(Application);
-  Window.Container.View := SimView;
+  BonusView := TYamatoBonusView.Create(Application);
+  Window.Container.View := BonusView;
 
   Window.OpenAndRun;
 end.
