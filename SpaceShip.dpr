@@ -1,4 +1,4 @@
-﻿program YamatoBonusStage;
+﻿program SpaceShip;
 
 {$APPTYPE GUI}
 
